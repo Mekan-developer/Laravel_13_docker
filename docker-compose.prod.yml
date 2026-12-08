@@ -1,11 +1,21 @@
 services:
-  nginx:
-    ports:
-      - "80:80"
-      - "443:443"
-      
-  postgres:
-    restart: always
+  app:
+    build:
+      dockerfile: docker/app/Dockerfile
+      target: app
+    volumes:
+      - ./.env:/var/www/project/.env:ro
+      - storage:/var/www/project/storage/app
 
-  redis:
-    restart: always
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+      target: nginx
+    volumes:
+      - storage:/var/www/project/storage/app:ro
+    ports:
+      - "127.0.0.1:${NGINX_PORT:-8081}:80"
+
+volumes:
+  storage:

@@ -1,83 +1,68 @@
-############################################
-# Этап 1: сборка фронтенда
-# Node 22 + PHP (Wayfinder вызывает artisan во время vp build)
-############################################
-FROM php:8.3-cli-bookworm AS frontend
-
-COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
-COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
-RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
- && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-
-RUN apt-get update && apt-get install -y --no-install-recommends git unzip \
- && rm -rf /var/lib/apt/lists/*
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
+# ==========================================
+# ЭТАП 1: PHP-зависимости (vendor)
+# ==========================================
+FROM composer:2 AS vendor
 WORKDIR /app
-
-# Этот этап временный — ему не нужны gd/pgsql и т.п., поэтому игнорируем ext-*
 COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction \
-    --prefer-dist --ignore-platform-req=ext-*
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --ignore-platform-reqs
+COPY . .
+RUN composer dump-autoload --optimize --no-dev --no-scripts
 
-COPY package.json package-lock.json ./
+# ==========================================
+# ЭТАП 2: Сборка assets (Node.js)
+# ==========================================
+FROM node:22-alpine AS assets
+WORKDIR /app
+COPY package*.json ./
 RUN npm ci
+COPY . .
+# vendor нужен, если фронт импортирует из него (ziggy и т.п.)
+COPY --from=vendor /app/vendor ./vendor
+RUN npm run build
+
+# ==========================================
+# ЭТАП 3: PHP-FPM
+# ==========================================
+FROM php:8.4-fpm-bookworm AS app
+WORKDIR /var/www/project
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev \
+    libpng-dev \
+    libjpeg62-turbo-dev \
+    libfreetype6-dev \
+    libzip-dev \
+    libicu-dev \
+ && docker-php-ext-configure gd --with-freetype --with-jpeg \
+ && docker-php-ext-install -j$(nproc) \
+    pdo_pgsql \
+    gd \
+    zip \
+    intl \
+    bcmath \
+    opcache \
+ && rm -rf /var/lib/apt/lists/*
+RUN pecl install redis && docker-php-ext-enable redis
+
+RUN { \
+    echo 'opcache.enable=1'; \
+    echo 'opcache.memory_consumption=256'; \
+    echo 'opcache.interned_strings_buffer=16'; \
+    echo 'opcache.max_accelerated_files=20000'; \
+    echo 'opcache.validate_timestamps=0'; \
+} > /usr/local/etc/php/conf.d/opcache-prod.ini
 
 COPY . .
-RUN composer dump-autoload --no-dev --optimize --ignore-platform-req=ext-* \
- && npm run build
+COPY --from=vendor /app/vendor ./vendor
+COPY --from=assets /app/public/build ./public/build
 
+RUN chown -R www-data:www-data storage bootstrap/cache \
+ && chmod -R 775 storage bootstrap/cache
 
- 
-
-
-############################################
-# Этап 2: продакшен PHP-FPM
-############################################
-FROM php:8.3-fpm-alpine AS app
-
-# Runtime-библиотеки — остаются в образе
-RUN apk add --no-cache libpq libpng icu-libs unzip
-
-# Build-зависимости ставятся во временный пакет и удаляются в том же слое
-RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
-        postgresql-dev libpng-dev icu-dev \
- && docker-php-ext-install -j$(nproc) pdo_pgsql pgsql exif pcntl bcmath gd intl opcache \
- && pecl install redis \
- && docker-php-ext-enable redis \
- && apk del .build-deps \
- && rm -rf /tmp/pear
-
-# Продакшен-настройки PHP + OPcache
-RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
- && { \
-      echo 'opcache.enable=1'; \
-      echo 'opcache.memory_consumption=128'; \
-      echo 'opcache.interned_strings_buffer=16'; \
-      echo 'opcache.max_accelerated_files=20000'; \
-      echo 'opcache.validate_timestamps=0'; \
-    } > "$PHP_INI_DIR/conf.d/opcache-prod.ini"
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
-WORKDIR /var/www
-
-# Сначала только зависимости — слой кешируется, пока не меняется composer.lock
-COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist
-
-# Код проекта + готовый фронтенд из первого этапа
-COPY . .
-COPY --from=frontend /app/public/build ./public/build
-
-# dump-autoload запустит package:discover из post-autoload-dump
-RUN composer dump-autoload --no-dev --optimize \
- && chown -R www-data:www-data storage bootstrap/cache
-
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
-
-ENTRYPOINT ["entrypoint.sh"]
-EXPOSE 9000
-CMD ["php-fpm"]
+# ==========================================
+# ЭТАП 4: Nginx со статикой
+# ==========================================
+FROM nginx:alpine AS nginx
+COPY docker/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=assets /app/public /var/www/project/public
+RUN ln -sfn /var/www/project/storage/app/public /var/www/project/public/storage
