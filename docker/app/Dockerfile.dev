@@ -1,0 +1,50 @@
+FROM php:8.4-fpm-bookworm
+
+# Аргументы для совпадения прав с пользователем на хосте
+ARG UID=1000
+ARG GID=1000
+
+# 1. Только нужные системные утилиты (git, curl, unzip)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    unzip \
+ && rm -rf /var/lib/apt/lists/*
+
+# 2. Копируем установщик PHP-расширений и ставим всё одной командой
+COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+RUN install-php-extensions pdo_pgsql gd zip intl bcmath opcache redis
+
+# 2. Dev-настройки PHP (display_errors и т.п.)
+RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
+
+# 3. OPcache для разработки (сразу видит правки в файлах)
+RUN { \
+    echo 'opcache.enable=1'; \
+    echo 'opcache.validate_timestamps=1'; \
+    echo 'opcache.revalidate_freq=0'; \
+} > /usr/local/etc/php/conf.d/opcache-dev.ini
+
+# 4. Composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+# 5. Node.js 22 (для Vite / npm внутри контейнера)
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+ && apt-get install -y --no-install-recommends nodejs \
+ && rm -rf /var/lib/apt/lists/*
+
+# 6. www-data под UID/GID хоста.
+#    -o разрешает неуникальные ID: на macOS GID=20 (staff) в Debian уже занят группой dialout.
+#    chown /var/www: это домашняя папка www-data, туда пишут кеши npm и composer.
+RUN groupmod -o -g ${GID} www-data \
+ && usermod -o -u ${UID} -g ${GID} www-data \
+ && chown -R www-data:www-data /var/www
+
+WORKDIR /var/www/project
+
+USER www-data
+
+RUN git config --global --add safe.directory /var/www/project
+
+EXPOSE 9000 5173
+CMD ["php-fpm"]
