@@ -9,14 +9,21 @@ COPY . .
 RUN composer dump-autoload --optimize --no-dev --no-scripts
 
 # ==========================================
-# ЭТАП 2: Сборка assets (Node.js)
+# ЭТАП 2: Сборка assets
+# PHP + Node: плагин Wayfinder во время `npm run build`
+# вызывает `php artisan wayfinder:generate`
 # ==========================================
-FROM node:22-alpine AS assets
+FROM php:8.4-cli-bookworm AS assets
+
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-# vendor нужен, если фронт импортирует из него (ziggy и т.п.)
 COPY --from=vendor /app/vendor ./vendor
 RUN npm run build
 
