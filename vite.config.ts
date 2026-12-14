@@ -37,12 +37,17 @@ export default defineConfig({
     ]),
     server: {
         watch: {
+            // В Docker на Windows/macOS события файловой системы не доходят
+            // до контейнера через bind mount — включается через VITE_USE_POLLING=true
+            usePolling: process.env.VITE_USE_POLLING === 'true',
+            interval: 300,
             ignored: [
                 '**/.agents/**',
                 '**/.claude/**',
                 '**/.cursor/**',
                 '**/.junie/**',
                 '**/vendor/**',
+                '**/storage/**',
             ],
         },
     },
