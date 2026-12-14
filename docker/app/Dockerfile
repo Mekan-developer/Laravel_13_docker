@@ -68,6 +68,15 @@ COPY --from=assets /app/public/build ./public/build
 RUN chown -R www-data:www-data storage bootstrap/cache \
  && chmod -R 775 storage bootstrap/cache
 
+# sed убирает CRLF, если файл попал в контекст сборки с Windows-переводами строк
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
+ && chmod +x /usr/local/bin/entrypoint.sh
+
+ENTRYPOINT ["entrypoint.sh"]
+EXPOSE 9000
+CMD ["php-fpm"]
+
 # ==========================================
 # ЭТАП 4: Nginx со статикой
 # ==========================================
