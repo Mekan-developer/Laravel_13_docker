@@ -38,7 +38,7 @@
 
 | Слой | Технологии |
 |---|---|
-| Backend | PHP 8.3, Laravel 13, Laravel Fortify, Inertia.js 3 |
+| Backend | PHP 8.4 (в Docker; локально 8.3+), Laravel 13, Laravel Fortify, Inertia.js 3 |
 | Frontend | Vue 3 + TypeScript, Tailwind CSS 4, shadcn-vue (reka-ui), lucide-иконки |
 | Сборка | Vite+ (`vite-plus`), Laravel Wayfinder |
 | База данных | PostgreSQL 17 (в Docker), SQLite (локально и в тестах) |
@@ -53,7 +53,9 @@
 **Для Docker:**
 - Docker 24+ и Docker Compose v2
 
-**Для работы на хосте (сборка фронтенда, IDE, тесты):**
+PHP, Composer и Node на хосте для Docker не нужны: всё запускается в контейнерах.
+
+**Для работы без Docker (IDE, тесты на хосте):**
 - PHP 8.3+ с расширениями `pdo_pgsql`, `redis`, `intl`, `gd`, `bcmath`
 - Composer 2
 - Node.js 22 и npm
@@ -78,15 +80,17 @@ rm -rf .git && git init
 
 | Файл | Что поменять |
 |---|---|
-| `docker-compose.yml` | `container_name` (`tmshop_app`, `tmshop_nginx`, `tmshop_postgres`, `tmshop_redis`) и имена томов (`tmshop-pgdata`, `tmshop-redisdata`) |
+| `docker-compose.yml` | имена томов (`shablon-pgdata`, `shablon-redisdata`) |
 | `composer.json` | поля `name` и `description` |
 | `.env` | `APP_NAME`, `DB_DATABASE`, `DB_USERNAME` |
 | `docker/.env.data` | `POSTGRES_DB`, `POSTGRES_USER` |
 
-Быстрая замена во всех Docker-файлах:
+Имена контейнеров и томов Docker Compose берёт с префиксом из имени папки проекта (например, `my-project-app-1`), поэтому отдельно их задавать не нужно.
+
+Быстрая замена имён томов:
 
 ```bash
-sed -i 's/tmshop/myproject/g' docker-compose*.yml
+sed -i 's/shablon/myproject/g' docker-compose.yml
 ```
 
 ### 3. Выбрать нужные функции (необязательно)
@@ -109,21 +113,23 @@ php artisan install:features
 cp .env.example .env
 ```
 
-В `.env.example` по умолчанию стоит SQLite. Для Docker замените эти переменные:
+`.env.example` уже настроен под Docker (PostgreSQL и Redis). Заполните пустые значения:
 
 ```dotenv
-APP_URL=http://localhost:8090
-
-DB_CONNECTION=pgsql
-DB_HOST=postgres
-DB_PORT=5432
 DB_DATABASE=app
 DB_USERNAME=app
 DB_PASSWORD=secret
 
-CACHE_STORE=redis
-QUEUE_CONNECTION=redis
-REDIS_HOST=redis
+SUPER_ADMIN_EMAIL=admin@example.com
+SUPER_ADMIN_PASSWORD=...
+
+# UID/GID вашего пользователя на хосте (`id -u`, `id -g`), чтобы файлы,
+# созданные в контейнере, принадлежали вам. На Windows можно не менять.
+UID=1000
+GID=1000
+
+# Windows/macOS: true, если Vite не видит изменения файлов (нет HMR)
+VITE_USE_POLLING=true
 ```
 
 **`docker/.env.data`** хранит учётные данные PostgreSQL. Файл в `.gitignore`, создайте его из примера. Значения должны совпадать с `DB_*` из `.env`:
@@ -138,33 +144,39 @@ POSTGRES_USER=app
 POSTGRES_PASSWORD=secret
 ```
 
-### 2. Собрать и запустить контейнеры
+**`docker-compose.override.yml`** — локальные настройки dev-окружения. Файл в `.gitignore`, создайте его из примера:
 
 ```bash
-docker compose up -d --build
+cp docker-compose.override.example.yml docker-compose.override.yml
 ```
 
-`docker-compose.override.yml` подключается автоматически и открывает порты для разработки:
+### 2. Собрать образ и установить зависимости
 
-| Сервис | Порт на хосте |
-|---|---|
-| Nginx | **http://localhost:8090** |
-| PostgreSQL | `5435` |
-| Redis | `6379` |
-| PHP-FPM (`app`) | только внутри сети Docker, `app:9000` |
-
-### 3. Установить зависимости и подготовить приложение
-
-Корень проекта монтируется в контейнер (`.:/var/www`), поэтому `vendor/` и `public/build/` берутся с хоста, а не из образа. Их нужно установить один раз:
+Корень проекта монтируется в контейнеры (`.:/var/www/project`), поэтому `vendor/` и `node_modules/` лежат в папке проекта. Ставьте их **из контейнера**, а не с хоста: в `node_modules` попадут нативные бинарники под Linux.
 
 ```bash
-docker compose exec app composer install
+docker compose build
+docker compose run --rm --no-deps app composer install
+docker compose run --rm --no-deps app npm ci
+```
+
+### 3. Запустить контейнеры и подготовить приложение
+
+```bash
+docker compose up -d
 docker compose exec app php artisan key:generate
 docker compose exec app php artisan migrate --seed
-
-npm install
-npm run build        # или npm run dev для разработки с HMR
 ```
+
+| Сервис | Что делает | Порт на хосте |
+|---|---|---|
+| `nginx` | Статика + проксирование PHP в `app:9000` | **http://localhost:8090** |
+| `app` | PHP-FPM 8.4 | только внутри сети Docker |
+| `vite` | `npm run dev` с HMR | `5173` |
+| `postgres` | PostgreSQL 17 | `5435` |
+| `redis` | Redis 7 | `6378` |
+
+Все порты открыты только на `127.0.0.1`.
 
 ### 4. Открыть приложение
 
@@ -172,22 +184,12 @@ npm run build        # или npm run dev для разработки с HMR
 - Вход: http://localhost:8090/login, данные супер-админа из `SUPER_ADMIN_*` (см. [Аутентификация и роли](#аутентификация-и-роли))
 - Health-check: http://localhost:8090/up
 
-### Важно: Docker-образ собран под продакшен
+### Как устроено dev-окружение
 
-- `opcache.validate_timestamps=0`: PHP **не перечитывает** изменённые файлы;
-- `docker/entrypoint.sh` при старте выполняет `config:cache`, `route:cache`, `view:cache`, `event:cache`.
-
-Поэтому после изменения PHP-кода, роутов или `.env` перезапустите контейнер:
-
-```bash
-docker compose restart app
-```
-
-или сбросьте кэш:
-
-```bash
-docker compose exec app php artisan optimize:clear
-```
+- Образ `app` и `vite` — [docker/app/Dockerfile.dev](docker/app/Dockerfile.dev): PHP 8.4-FPM + Composer + Node 22, `php.ini-development`, OPcache проверяет изменения файлов. Правки PHP-кода и `.env` видны сразу, перезапуск не нужен.
+- `www-data` в контейнере получает `UID`/`GID` из `.env`, поэтому файлы, созданные в контейнере (`vendor`, кэши, логи), принадлежат вашему пользователю.
+- `vite` запускается с `LARAVEL_SAIL=1`: Vite слушает `0.0.0.0:5173` в контейнере, а в `public/hot` пишет `http://localhost:5173`.
+- npm-команды выполняйте в контейнере: `docker compose exec vite npm run build`.
 
 ---
 
@@ -221,7 +223,9 @@ composer dev     # сервер, очередь, логи и Vite одной к�
 | `MAIL_*` | Почта. По умолчанию `log`: письма пишутся в `storage/logs/laravel.log` |
 | `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Данные супер-админа для `SuperAdminSeeder` |
 | `PASSKEYS_USER_HANDLE_SECRET` | Необязательно. Секрет для passkeys, по умолчанию берётся `APP_KEY` |
-| `RUN_MIGRATIONS` | Только для контейнера: `true` — выполнить `migrate --force` при старте |
+| `UID`, `GID` | Только dev: ID пользователя хоста для `www-data` в dev-образе |
+| `VITE_USE_POLLING` | Только dev: `true` — Vite опрашивает файлы (нужно на Windows/macOS, если не работает HMR) |
+| `COMPOSE_FILE`, `NGINX_PORT` | Только прод: набор compose-файлов и порт Nginx на `127.0.0.1` (по умолчанию `8081`) |
 
 `docker/.env.data` содержит `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` для контейнера PostgreSQL.
 
@@ -245,8 +249,9 @@ database/
 ├── migrations/
 └── seeders/               # DatabaseSeeder → SuperAdminSeeder
 docker/
-├── app/Dockerfile         # Multi-stage: сборка фронтенда → PHP 8.3-FPM (Alpine)
-├── entrypoint.sh          # Кэширование конфигов, опциональные миграции
+├── app/Dockerfile         # Прод, multi-stage: vendor → assets → PHP 8.4-FPM и Nginx со статикой
+├── app/Dockerfile.dev     # Dev: PHP 8.4-FPM + Composer + Node 22
+├── entrypoint.sh          # Прод: кэширование конфигов, роутов, вью и событий
 ├── nginx/conf.d/default.conf
 └── .env.data              # Данные PostgreSQL (не в git)
 resources/
@@ -337,7 +342,7 @@ php artisan db:seed --class=SuperAdminSeeder
 
   Эти папки в `.gitignore`. После добавления новых роутов перезапустите Vite.
 
-- Wayfinder вызывает `php artisan` во время сборки, поэтому для `npm run dev` / `npm run build` на хосте нужны PHP и установленный `vendor/`.
+- Wayfinder вызывает `php artisan` во время сборки, поэтому для `npm run dev` / `npm run build` нужны PHP и установленный `vendor/`. В Docker это уже есть: в dev — контейнер `vite`, в прод-сборке — этап `assets`.
 
 ### Скрипты npm
 
@@ -383,28 +388,59 @@ GitHub Actions ([.github/workflows/tests.yml](.github/workflows/tests.yml)) на
 
 ## Продакшен
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+На сервере нужны исходники проекта (`git clone`), `.env` и `docker/.env.data`. `docker-compose.override.yml` на сервере создавать **не нужно**. Чтобы не писать `-f` в каждой команде, добавьте в `.env`:
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+NGINX_PORT=8081
 ```
 
-`docker-compose.prod.yml` открывает порты `80` / `443` для Nginx и включает `restart: always` для PostgreSQL и Redis. Порты БД и Redis наружу не открываются.
+Запуск и обновление:
 
-Как собирается образ (`docker/app/Dockerfile`):
+```bash
+git pull
+docker compose up -d --build
+docker compose exec app php artisan migrate --force
+```
 
-1. **Этап `frontend`**: PHP 8.3 CLI + Node 22 ставят зависимости composer и npm и собирают фронтенд.
-2. **Этап `app`**: PHP 8.3-FPM Alpine с расширениями `pdo_pgsql`, `pgsql`, `redis`, `gd`, `intl`, `bcmath`, `exif`, `pcntl`, `opcache`, `php.ini-production`, зависимости без dev и готовый `public/build` из первого этапа.
+### Сервисы
 
-При старте `entrypoint.sh` кэширует конфиги, роуты, вью и события, при `RUN_MIGRATIONS=true` выполняет `php artisan migrate --force` и выставляет права на `storage` и `bootstrap/cache`.
+| Сервис | Образ | Что делает |
+|---|---|---|
+| `app` | target `app` | PHP-FPM |
+| `queue` | target `app` | `php artisan queue:work` |
+| `scheduler` | target `app` | `php artisan schedule:work` |
+| `nginx` | target `nginx` | Статика из образа + проксирование PHP в `app:9000`, порт `127.0.0.1:${NGINX_PORT}` |
+| `postgres`, `redis` | официальные | Порты наружу не открыты |
 
-Чек-лист перед деплоем:
+Nginx слушает только `127.0.0.1`, поэтому HTTPS терминируется внешним reverse proxy на сервере (Nginx, Caddy, Traefik), который проксирует на `127.0.0.1:8081`.
+
+### Как собирается образ ([docker/app/Dockerfile](docker/app/Dockerfile))
+
+1. **`vendor`** (`composer:2`): зависимости composer без dev.
+2. **`assets`** (PHP 8.4 CLI + Node 22): `npm ci` и `npm run build`. PHP нужен, потому что Wayfinder вызывает `php artisan` во время сборки.
+3. **`app`** (PHP 8.4-FPM, Debian): расширения `pdo_pgsql`, `redis`, `gd`, `zip`, `intl`, `bcmath`, `pcntl`, `opcache`; `php.ini-production`; OPcache не проверяет изменения файлов. Код, `vendor` и `public/build` лежат внутри образа.
+4. **`nginx`** (`nginx:alpine`): конфиг и `public/` со собранной статикой.
+
+При старте `entrypoint.sh` кэширует конфиги, роуты, вью и события (`.env` монтируется только при запуске, поэтому кэш собирается здесь) и выставляет права на `storage` и `bootstrap/cache`. После изменения `.env` выполните `docker compose up -d --force-recreate app queue scheduler`.
+
+### Тома
+
+| Том | Куда монтируется | Зачем |
+|---|---|---|
+| `./.env` (bind, read-only) | `app`, `queue`, `scheduler` | Конфигурация |
+| `storage` | `storage/app` в PHP-сервисах, read-only в `nginx` | Загруженные файлы; `nginx` отдаёт `public/storage` напрямую |
+| `logs` | `storage/logs` в PHP-сервисах | Логи переживают пересоздание контейнеров |
+| `shablon-pgdata`, `shablon-redisdata` | `postgres`, `redis` | Данные БД и Redis |
+
+### Чек-лист перед деплоем
 
 - [ ] `APP_ENV=production`, `APP_DEBUG=false`, сгенерирован `APP_KEY`
 - [ ] `APP_URL` — реальный домен с `https://` (нужно для passkeys)
 - [ ] свои `SUPER_ADMIN_*` и надёжный пароль в `docker/.env.data`
 - [ ] настроена почта (`MAIL_*`), иначе не придут письма подтверждения e-mail
-- [ ] `RUN_MIGRATIONS=true` задан только для одного контейнера
-- [ ] в продакшене исходники **не** монтируются томом `.:/var/www`, иначе они перекрывают `vendor` и `public/build` из образа
-- [ ] настроен HTTPS в Nginx (сейчас в `docker/nginx/conf.d/default.conf` только `listen 80`)
+- [ ] на сервере нет `docker-compose.override.yml`, иначе подключится dev-конфигурация
+- [ ] настроен внешний reverse proxy с HTTPS
 
 В продакшене `AppServiceProvider` запрещает опасные команды БД (`migrate:fresh`, `db:wipe` и т.п.) и требует сложные пароли: от 12 символов, буквы разного регистра, цифры, символы и проверка по базе утечек.
 
@@ -425,12 +461,16 @@ docker compose exec app php artisan migrate:fresh --seed   # пересозда�
 docker compose exec app php artisan tinker
 docker compose exec app php artisan optimize:clear
 
+# Фронтенд (в контейнере)
+docker compose exec vite npm run build
+docker compose logs -f vite
+
 # PostgreSQL
 docker compose exec postgres psql -U app -d app
 # с хоста (DBeaver, DataGrip и т.п.): localhost:5435
 
 # Логи приложения в реальном времени
-php artisan pail
+docker compose exec app php artisan pail
 ```
 
 ---
@@ -438,10 +478,16 @@ php artisan pail
 ## Решение проблем
 
 **Изменения в PHP-коде не видны в Docker**
-OPcache не проверяет изменения файлов, а конфиги закэшированы при старте. Выполните `docker compose restart app` или `docker compose exec app php artisan optimize:clear`.
+В dev изменения видны сразу. Если нет — возможно, остался кэш: `docker compose exec app php artisan optimize:clear`. В прод-образе код лежит внутри образа, нужна пересборка: `docker compose up -d --build`.
 
 **`Vite manifest not found` или страница без стилей**
-Фронтенд не собран. Выполните `npm run build` или запустите `npm run dev`.
+Не запущен контейнер `vite` (`docker compose logs vite`) или не установлены npm-зависимости: `docker compose run --rm --no-deps app npm ci`.
+
+**HMR не срабатывает, страница не обновляется после правок**
+На Windows/macOS события файловой системы не доходят до контейнера. Поставьте `VITE_USE_POLLING=true` в `.env` и выполните `docker compose up -d vite`. На Windows работа заметно быстрее, если проект лежит в файловой системе WSL (`\\wsl$\...`), а не на диске `C:`.
+
+**`npm run dev` на хосте падает с ошибкой про нативный модуль (rolldown, lightningcss, oxide)**
+`node_modules` установлены в Linux-контейнере. Запускайте npm-команды через `docker compose exec vite ...`.
 
 **`could not translate host name "postgres"`**
 Команда запущена на хосте, а не в контейнере. Выполните её через `docker compose exec app ...` или для хоста укажите `DB_HOST=127.0.0.1` и `DB_PORT=5435`.
