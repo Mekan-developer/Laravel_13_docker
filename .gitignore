@@ -44,3 +44,4 @@ yarn-error.log
 /opencode.json
 /opencode.jsonc
 /docker/.env.data
+/docker-compose.override.yml
