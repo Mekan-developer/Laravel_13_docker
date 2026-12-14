@@ -48,6 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     intl \
     bcmath \
     opcache \
+    pcntl \
  && rm -rf /var/lib/apt/lists/*
 RUN pecl install redis && docker-php-ext-enable redis
 

@@ -1,11 +1,37 @@
+# Общая конфигурация для всех PHP-сервисов: один и тот же образ (target app),
+# одинаковые .env и тома. BuildKit берёт слои из кэша, поэтому образ фактически собирается один раз.
+x-prod-php: &prod-php
+  build:
+    context: .
+    dockerfile: docker/app/Dockerfile
+    target: app
+  restart: unless-stopped
+  working_dir: /var/www/project
+  volumes:
+    - ./.env:/var/www/project/.env:ro
+    - storage:/var/www/project/storage/app
+    - logs:/var/www/project/storage/logs
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   app:
-    build:
-      dockerfile: docker/app/Dockerfile
-      target: app
-    volumes:
-      - ./.env:/var/www/project/.env:ro
-      - storage:/var/www/project/storage/app
+    <<: *prod-php
+
+  queue:
+    <<: *prod-php
+    user: www-data
+    command: php artisan queue:work --tries=3 --max-time=3600
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+
+  scheduler:
+    <<: *prod-php
+    user: www-data
+    command: php artisan schedule:work
 
   nginx:
     build:
@@ -19,3 +45,4 @@ services:
 
 volumes:
   storage:
+  logs:
