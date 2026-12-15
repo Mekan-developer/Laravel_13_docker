@@ -1,0 +1,15 @@
+stages: [test, deploy]
+
+test:
+  stage: test
+  image: php:8.3
+  script:
+    - composer install
+    - php artisan test
+
+deploy:
+  stage: deploy
+  script:
+    - ssh user@server "cd /var/www/app && git pull && php artisan migrate --force"
+  only: [main]
+  
