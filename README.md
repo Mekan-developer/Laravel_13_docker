@@ -36,26 +36,28 @@
 
 ## Стек
 
-| Слой | Технологии |
-|---|---|
-| Backend | PHP 8.4 (в Docker; локально 8.3+), Laravel 13, Laravel Fortify, Inertia.js 3 |
-| Frontend | Vue 3 + TypeScript, Tailwind CSS 4, shadcn-vue (reka-ui), lucide-иконки |
-| Сборка | Vite+ (`vite-plus`), Laravel Wayfinder |
-| База данных | PostgreSQL 17 (в Docker), SQLite (локально и в тестах) |
-| Кэш / очереди | Redis 7 (phpredis) |
-| Веб-сервер | Nginx + PHP-FPM |
-| Инструменты | Pint, Larastan (PHPStan, уровень 7), PHPUnit 12, vue-tsc, GitHub Actions |
+| Слой          | Технологии                                                                   |
+| ------------- | ---------------------------------------------------------------------------- |
+| Backend       | PHP 8.4 (в Docker; локально 8.3+), Laravel 13, Laravel Fortify, Inertia.js 3 |
+| Frontend      | Vue 3 + TypeScript, Tailwind CSS 4, shadcn-vue (reka-ui), lucide-иконки      |
+| Сборка        | Vite+ (`vite-plus`), Laravel Wayfinder                                       |
+| База данных   | PostgreSQL 17 (в Docker), SQLite (локально и в тестах)                       |
+| Кэш / очереди | Redis 7 (phpredis)                                                           |
+| Веб-сервер    | Nginx + PHP-FPM                                                              |
+| Инструменты   | Pint, Larastan (PHPStan, уровень 7), PHPUnit 12, vue-tsc, GitHub Actions     |
 
 ---
 
 ## Требования
 
 **Для Docker:**
+
 - Docker 24+ и Docker Compose v2
 
 PHP, Composer и Node на хосте для Docker не нужны: всё запускается в контейнерах.
 
 **Для работы без Docker (IDE, тесты на хосте):**
+
 - PHP 8.3+ с расширениями `pdo_pgsql`, `redis`, `intl`, `gd`, `bcmath`
 - Composer 2
 - Node.js 22 и npm
@@ -78,12 +80,12 @@ rm -rf .git && git init
 
 Замените имя шаблона на имя своего проекта:
 
-| Файл | Что поменять |
-|---|---|
+| Файл                 | Что поменять                                        |
+| -------------------- | --------------------------------------------------- |
 | `docker-compose.yml` | имена томов (`shablon-pgdata`, `shablon-redisdata`) |
-| `composer.json` | поля `name` и `description` |
-| `.env` | `APP_NAME`, `DB_DATABASE`, `DB_USERNAME` |
-| `docker/.env.data` | `POSTGRES_DB`, `POSTGRES_USER` |
+| `composer.json`      | поля `name` и `description`                         |
+| `.env`               | `APP_NAME`, `DB_DATABASE`, `DB_USERNAME`            |
+| `docker/.env.data`   | `POSTGRES_DB`, `POSTGRES_USER`                      |
 
 Имена контейнеров и томов Docker Compose берёт с префиксом из имени папки проекта (например, `my-project-app-1`), поэтому отдельно их задавать не нужно.
 
@@ -168,13 +170,13 @@ docker compose exec app php artisan key:generate
 docker compose exec app php artisan migrate --seed
 ```
 
-| Сервис | Что делает | Порт на хосте |
-|---|---|---|
-| `nginx` | Статика + проксирование PHP в `app:9000` | **http://localhost:8090** |
-| `app` | PHP-FPM 8.4 | только внутри сети Docker |
-| `vite` | `npm run dev` с HMR | `5173` |
-| `postgres` | PostgreSQL 17 | `5435` |
-| `redis` | Redis 7 | `6378` |
+| Сервис     | Что делает                               | Порт на хосте             |
+| ---------- | ---------------------------------------- | ------------------------- |
+| `nginx`    | Статика + проксирование PHP в `app:9000` | **http://localhost:8090** |
+| `app`      | PHP-FPM 8.4                              | только внутри сети Docker |
+| `vite`     | `npm run dev` с HMR                      | `5173`                    |
+| `postgres` | PostgreSQL 17                            | `5435`                    |
+| `redis`    | Redis 7                                  | `6378`                    |
 
 Все порты открыты только на `127.0.0.1`.
 
@@ -214,18 +216,18 @@ composer dev     # сервер, очередь, логи и Vite одной к�
 
 Основные переменные (полный список в [.env.example](.env.example)):
 
-| Переменная | Назначение |
-|---|---|
-| `APP_URL` | Базовый URL. **Должен совпадать с адресом в браузере**, иначе не работают passkeys. Для Docker: `http://localhost:8090` |
-| `DB_*` | Подключение к БД. В Docker хост — имя сервиса `postgres` |
-| `CACHE_STORE`, `QUEUE_CONNECTION`, `SESSION_DRIVER` | Драйверы кэша, очередей и сессий (`redis` / `database`) |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Подключение к Redis. В Docker хост — `redis` |
-| `MAIL_*` | Почта. По умолчанию `log`: письма пишутся в `storage/logs/laravel.log` |
-| `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Данные супер-админа для `SuperAdminSeeder` |
-| `PASSKEYS_USER_HANDLE_SECRET` | Необязательно. Секрет для passkeys, по умолчанию берётся `APP_KEY` |
-| `UID`, `GID` | Только dev: ID пользователя хоста для `www-data` в dev-образе |
-| `VITE_USE_POLLING` | Только dev: `true` — Vite опрашивает файлы (нужно на Windows/macOS, если не работает HMR) |
-| `COMPOSE_FILE`, `NGINX_PORT` | Только прод: набор compose-файлов и порт Nginx на `127.0.0.1` (по умолчанию `8081`) |
+| Переменная                                                      | Назначение                                                                                                              |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `APP_URL`                                                       | Базовый URL. **Должен совпадать с адресом в браузере**, иначе не работают passkeys. Для Docker: `http://localhost:8090` |
+| `DB_*`                                                          | Подключение к БД. В Docker хост — имя сервиса `postgres`                                                                |
+| `CACHE_STORE`, `QUEUE_CONNECTION`, `SESSION_DRIVER`             | Драйверы кэша, очередей и сессий (`redis` / `database`)                                                                 |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`                    | Подключение к Redis. В Docker хост — `redis`                                                                            |
+| `MAIL_*`                                                        | Почта. По умолчанию `log`: письма пишутся в `storage/logs/laravel.log`                                                  |
+| `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Данные супер-админа для `SuperAdminSeeder`                                                                              |
+| `PASSKEYS_USER_HANDLE_SECRET`                                   | Необязательно. Секрет для passkeys, по умолчанию берётся `APP_KEY`                                                      |
+| `UID`, `GID`                                                    | Только dev: ID пользователя хоста для `www-data` в dev-образе                                                           |
+| `VITE_USE_POLLING`                                              | Только dev: `true` — Vite опрашивает файлы (нужно на Windows/macOS, если не работает HMR)                               |
+| `COMPOSE_FILE`, `NGINX_PORT`                                    | Только прод: набор compose-файлов и порт Nginx на `127.0.0.1` (по умолчанию `8081`)                                     |
 
 `docker/.env.data` содержит `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` для контейнера PostgreSQL.
 
@@ -292,10 +294,10 @@ tests/                     # PHPUnit: Feature и Unit
 
 Роль хранится в колонке `users.role`, значения описаны в `App\Enums\UserRole`:
 
-| Значение | Описание |
-|---|---|
-| `super_admin` | Супер-администратор |
-| `user` | Обычный пользователь (по умолчанию) |
+| Значение      | Описание                            |
+| ------------- | ----------------------------------- |
+| `super_admin` | Супер-администратор                 |
+| `user`        | Обычный пользователь (по умолчанию) |
 
 Проверка в коде: `$user->isSuperAdmin()`. Новые роли добавляйте в enum `UserRole`.
 
@@ -311,15 +313,15 @@ php artisan db:seed --class=SuperAdminSeeder
 
 ### Маршруты
 
-| URL | Доступ | Описание |
-|---|---|---|
-| `/` | все | Главная (Welcome) |
-| `/login` | гости | Вход |
-| `/dashboard` | вход + подтверждённый e-mail | Панель |
-| `/settings/profile` | вход | Профиль (удалить аккаунт можно только с подтверждённым e-mail) |
-| `/settings/security` | вход + подтверждённый e-mail + пароль | Пароль, 2FA, passkeys |
-| `/settings/appearance` | вход + подтверждённый e-mail | Тема оформления |
-| `/up` | все | Health-check |
+| URL                    | Доступ                                | Описание                                                       |
+| ---------------------- | ------------------------------------- | -------------------------------------------------------------- |
+| `/`                    | все                                   | Главная (Welcome)                                              |
+| `/login`               | гости                                 | Вход                                                           |
+| `/dashboard`           | вход + подтверждённый e-mail          | Панель                                                         |
+| `/settings/profile`    | вход                                  | Профиль (удалить аккаунт можно только с подтверждённым e-mail) |
+| `/settings/security`   | вход + подтверждённый e-mail + пароль | Пароль, 2FA, passkeys                                          |
+| `/settings/appearance` | вход + подтверждённый e-mail          | Тема оформления                                                |
+| `/up`                  | все                                   | Health-check                                                   |
 
 Полный список: `php artisan route:list`.
 
@@ -332,40 +334,40 @@ php artisan db:seed --class=SuperAdminSeeder
 - UI-компоненты: [shadcn-vue](https://www.shadcn-vue.com/), стиль `new-york`, настройки в `components.json`. Новые компоненты добавляются через CLI shadcn-vue в `resources/js/components/ui`.
 - **Wayfinder** при `npm run dev` / `npm run build` создаёт типизированные функции для роутов и контроллеров в `resources/js/routes` и `resources/js/actions`. Используйте их вместо URL, написанных вручную:
 
-  ```ts
-  import { dashboard } from '@/routes';
-  import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
+    ```ts
+    import { dashboard } from '@/routes';
+    import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 
-  dashboard().url;               // '/dashboard'
-  ProfileController.update();    // { url: '/settings/profile', method: 'patch' }
-  ```
+    dashboard().url; // '/dashboard'
+    ProfileController.update(); // { url: '/settings/profile', method: 'patch' }
+    ```
 
-  Эти папки в `.gitignore`. После добавления новых роутов перезапустите Vite.
+    Эти папки в `.gitignore`. После добавления новых роутов перезапустите Vite.
 
 - Wayfinder вызывает `php artisan` во время сборки, поэтому для `npm run dev` / `npm run build` нужны PHP и установленный `vendor/`. В Docker это уже есть: в dev — контейнер `vite`, в прод-сборке — этап `assets`.
 
 ### Скрипты npm
 
-| Команда | Описание |
-|---|---|
-| `npm run dev` | Dev-сервер Vite с HMR |
-| `npm run build` | Продакшен-сборка в `public/build` |
-| `npm run build:ssr` | Сборка + SSR-бандл |
-| `npm run check` | Линтер и проверка форматирования |
-| `npm run check:fix` | То же с автоисправлением |
-| `npm run types:check` | Проверка типов (`vue-tsc`) |
+| Команда               | Описание                          |
+| --------------------- | --------------------------------- |
+| `npm run dev`         | Dev-сервер Vite с HMR             |
+| `npm run build`       | Продакшен-сборка в `public/build` |
+| `npm run build:ssr`   | Сборка + SSR-бандл                |
+| `npm run check`       | Линтер и проверка форматирования  |
+| `npm run check:fix`   | То же с автоисправлением          |
+| `npm run types:check` | Проверка типов (`vue-tsc`)        |
 
 ---
 
 ## Качество кода и тесты
 
-| Команда | Описание |
-|---|---|
-| `composer lint` | Форматирование PHP (Pint, пресет `laravel`) |
-| `composer lint:check` | Проверка форматирования без изменений |
-| `composer types:check` | Статический анализ Larastan (уровень 7) |
-| `composer test` | `lint:check` + `types:check` + `php artisan test` |
-| `composer ci:check` | Всё сразу: `npm run check`, `npm run types:check`, `composer test` |
+| Команда                | Описание                                                           |
+| ---------------------- | ------------------------------------------------------------------ |
+| `composer lint`        | Форматирование PHP (Pint, пресет `laravel`)                        |
+| `composer lint:check`  | Проверка форматирования без изменений                              |
+| `composer types:check` | Статический анализ Larastan (уровень 7)                            |
+| `composer test`        | `lint:check` + `types:check` + `php artisan test`                  |
+| `composer ci:check`    | Всё сразу: `npm run check`, `npm run types:check`, `composer test` |
 
 Тесты работают на SQLite в памяти (`phpunit.xml`), PostgreSQL и Redis для них не нужны:
 
@@ -405,13 +407,13 @@ docker compose exec app php artisan migrate --force
 
 ### Сервисы
 
-| Сервис | Образ | Что делает |
-|---|---|---|
-| `app` | target `app` | PHP-FPM |
-| `queue` | target `app` | `php artisan queue:work` |
-| `scheduler` | target `app` | `php artisan schedule:work` |
-| `nginx` | target `nginx` | Статика из образа + проксирование PHP в `app:9000`, порт `127.0.0.1:${NGINX_PORT}` |
-| `postgres`, `redis` | официальные | Порты наружу не открыты |
+| Сервис              | Образ          | Что делает                                                                         |
+| ------------------- | -------------- | ---------------------------------------------------------------------------------- |
+| `app`               | target `app`   | PHP-FPM                                                                            |
+| `queue`             | target `app`   | `php artisan queue:work`                                                           |
+| `scheduler`         | target `app`   | `php artisan schedule:work`                                                        |
+| `nginx`             | target `nginx` | Статика из образа + проксирование PHP в `app:9000`, порт `127.0.0.1:${NGINX_PORT}` |
+| `postgres`, `redis` | официальные    | Порты наружу не открыты                                                            |
 
 Nginx слушает только `127.0.0.1`, поэтому HTTPS терминируется внешним reverse proxy на сервере (Nginx, Caddy, Traefik), который проксирует на `127.0.0.1:8081`.
 
@@ -426,12 +428,12 @@ Nginx слушает только `127.0.0.1`, поэтому HTTPS термин
 
 ### Тома
 
-| Том | Куда монтируется | Зачем |
-|---|---|---|
-| `./.env` (bind, read-only) | `app`, `queue`, `scheduler` | Конфигурация |
-| `storage` | `storage/app` в PHP-сервисах, read-only в `nginx` | Загруженные файлы; `nginx` отдаёт `public/storage` напрямую |
-| `logs` | `storage/logs` в PHP-сервисах | Логи переживают пересоздание контейнеров |
-| `shablon-pgdata`, `shablon-redisdata` | `postgres`, `redis` | Данные БД и Redis |
+| Том                                   | Куда монтируется                                  | Зачем                                                       |
+| ------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------- |
+| `./.env` (bind, read-only)            | `app`, `queue`, `scheduler`                       | Конфигурация                                                |
+| `storage`                             | `storage/app` в PHP-сервисах, read-only в `nginx` | Загруженные файлы; `nginx` отдаёт `public/storage` напрямую |
+| `logs`                                | `storage/logs` в PHP-сервисах                     | Логи переживают пересоздание контейнеров                    |
+| `shablon-pgdata`, `shablon-redisdata` | `postgres`, `redis`                               | Данные БД и Redis                                           |
 
 ### Чек-лист перед деплоем
 
@@ -493,6 +495,7 @@ docker compose exec app php artisan pail
 Команда запущена на хосте, а не в контейнере. Выполните её через `docker compose exec app ...` или для хоста укажите `DB_HOST=127.0.0.1` и `DB_PORT=5435`.
 
 **`Permission denied` для `storage/` или `bootstrap/cache/`**
+
 ```bash
 docker compose exec app chown -R www-data:www-data storage bootstrap/cache
 ```
