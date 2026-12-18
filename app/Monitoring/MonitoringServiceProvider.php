@@ -6,6 +6,7 @@ namespace App\Monitoring;
 
 use App\Monitoring\Console\CollectCommand;
 use App\Monitoring\Console\RunCheckCommand;
+use App\Monitoring\Console\StatusCommand;
 use App\Monitoring\Domain\HeartbeatStore;
 use App\Monitoring\Domain\StatusResolver;
 use App\Monitoring\Domain\TargetStateStore;
@@ -94,7 +95,7 @@ class MonitoringServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/migrations');
-        $this->commands([CollectCommand::class, RunCheckCommand::class]);
+        $this->commands([CollectCommand::class, RunCheckCommand::class, StatusCommand::class]);
         $this->app->make(Dispatcher::class)->listen(Looping::class, RecordQueueHeartbeat::class);
 
         // Added before the tasks of the application, so that none of them can delay or prevent these.
