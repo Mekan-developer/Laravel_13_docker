@@ -15,7 +15,6 @@ use App\Monitoring\Services\ProcessDeadline;
 use App\Monitoring\Services\ResultSerializer;
 use App\Monitoring\Services\TargetRegistry;
 use Illuminate\Console\Command;
-use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -46,7 +45,7 @@ final class RunCheckCommand extends Command
         ProcessDeadline::set(CheckRunner::BOOT_SECONDS + self::GRACE_SECONDS);
     }
 
-    public function handle(Container $container, Repository $config, ResultSerializer $serializer): int
+    public function handle(Container $container, ResultSerializer $serializer): int
     {
         $targetId = $this->argument('target');
         $runId = $this->option('run');
@@ -65,7 +64,7 @@ final class RunCheckCommand extends Command
         }
 
         try {
-            $message = CheckMessage::outcome($this->check($container, $config, $targetId))
+            $message = CheckMessage::outcome($this->check($container, $targetId))
                 ->encode($runId, $targetId, $serializer);
         } catch (Throwable $e) {
             $message = CheckMessage::outcome(new CheckFailed(CheckFailureReason::InternalError, ErrorOrigin::of($e)))
@@ -75,9 +74,9 @@ final class RunCheckCommand extends Command
         return $this->send($message) ? self::SUCCESS : self::FAILURE;
     }
 
-    private function check(Container $container, Repository $config, string $targetId): CheckResult|CheckFailed
+    private function check(Container $container, string $targetId): CheckResult|CheckFailed
     {
-        $target = (new TargetRegistry($config->get('monitoring')))->find($targetId);
+        $target = $container->make(TargetRegistry::class)->find($targetId);
 
         if ($target?->check === null) {
             throw new InvalidArgumentException('The target does not exist or is not configured.');

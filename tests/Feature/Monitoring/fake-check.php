@@ -17,7 +17,7 @@ $note('start', microtime(true));
 $prefix = 'monitoring-check '.substr($run, strlen('--run=')).' ';
 $message = fn (array $data, array $head = []) => $prefix.json_encode([...['version' => 1, 'target' => $target], ...$head, ...$data])."\n";
 $ready = $message(['event' => 'ready']);
-$result = $message(['event' => 'completed', 'result' => '{"response_time_ms":5,"conditions":[],"metrics":[]}']);
+$result = $message(['event' => 'completed', 'result' => '{"response_time_ms":5,"conditions":[{"key":"unreachable","outcome":"ok","params":[]}],"metrics":[]}']);
 
 match (preg_replace('/-\d+$/', '', $target)) {
     'healthy' => print $ready.$result,

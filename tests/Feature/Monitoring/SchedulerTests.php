@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ProcessUtils;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Unit\Monitoring\ScriptedServer;
@@ -43,6 +44,9 @@ trait SchedulerTests
      * @var list<int|string>
      */
     private array $ran = [];
+
+    /** The real one is left out by default. It has tests of its own. */
+    private bool $usesFakeCollector = false;
 
     private function useStoppedRedis(): void
     {
@@ -223,9 +227,19 @@ trait SchedulerTests
         $this->assertSame(1, DB::table('cache_locks')->count());
     }
 
-    public function test_only_the_heartbeat_runs_in_maintenance_mode()
+    public function test_ordinary_tasks_do_not_run_in_maintenance_mode()
     {
         $this->addTask('ordinary');
+        $this->useMaintenanceMode();
+
+        $this->runSchedule();
+
+        $this->assertSame([], $this->ran);
+        $this->assertEquals($this->time(), $this->heartbeat()?->lastBeatAt);
+    }
+
+    private function useMaintenanceMode(): void
+    {
         $this->app->instance(MaintenanceMode::class, new class implements MaintenanceMode
         {
             public function activate(array $payload): void {}
@@ -242,21 +256,80 @@ trait SchedulerTests
                 return [];
             }
         });
-
-        $this->runSchedule();
-
-        $this->assertSame([], $this->ran);
-        $this->assertEquals($this->time(), $this->heartbeat()?->lastBeatAt);
     }
 
-    public function test_the_heartbeat_comes_first_and_exists_once()
+    public function test_the_heartbeat_comes_first_and_the_collector_second()
     {
         $this->addTask('ordinary');
 
         $this->assertSame(
-            ['monitoring:scheduler-heartbeat', 'ordinary'],
+            ['monitoring:scheduler-heartbeat', 'monitoring:collect', 'ordinary'],
             array_map(fn (ScheduledEvent $event) => $event->description, $this->schedule()->events()),
         );
+    }
+
+    public function test_the_collector_runs_while_the_schedule_is_paused_and_in_maintenance_mode()
+    {
+        $this->assertStringEndsWith('monitoring:collect', (string) $this->collector()->command);
+
+        $this->useFakeCollector();
+        $this->addTask('ordinary');
+        $this->artisan('schedule:pause')->assertSuccessful();
+        $this->runSchedule();
+
+        $this->artisan('schedule:continue')->assertSuccessful();
+        $this->useMaintenanceMode();
+        $this->runSchedule();
+
+        $this->assertSame(['collector', 'collector'], $this->ran);
+    }
+
+    /**
+     * Laravel decides which tasks are due before it runs the first one.
+     */
+    public function test_a_long_collector_delays_other_tasks_but_does_not_skip_them()
+    {
+        $this->useFakeCollector(function () {
+            $this->ran[] = $this->heartbeat()?->lastBeatAt == $this->time() ? 'after the heartbeat' : 'too early';
+            $this->travelTo($this->time('+70 seconds'));
+        });
+        $this->addTask('every minute');
+        $this->addTask('only now')->cron('0 12 * * *');
+        $this->addTask('exclusive')->withoutOverlapping();
+        $this->addTask('one server')->onOneServer();
+
+        $this->runSchedule();
+
+        $this->assertSame(
+            ['collector', 'after the heartbeat', 'every minute', 'only now', 'exclusive', 'one server'],
+            $this->ran,
+        );
+    }
+
+    /**
+     * The only tasks that lose runs: Laravel repeats them once all others are done.
+     */
+    public function test_a_long_collector_shortens_the_time_for_repeated_tasks()
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $this->useFakeCollector(fn () => $this->travelTo($this->time('+40 seconds')));
+        $this->addTask('repeated')->everyTenSeconds();
+
+        $this->runSchedule();
+
+        // At 40 and 50 seconds, instead of six times.
+        $this->assertSame(['collector', 'repeated', 'repeated'], $this->ran);
+    }
+
+    public function test_a_collector_that_fails_does_not_affect_other_tasks()
+    {
+        $this->useFakeCollector(code: 'exit(1);');
+        $this->addTask('ordinary');
+
+        $this->runSchedule();
+
+        $this->assertSame(['collector', 'ordinary'], $this->ran);
+        $this->assertEquals($this->time(), $this->heartbeat()?->lastBeatAt);
     }
 
     public function test_a_task_that_fails_does_not_affect_the_heartbeat()
@@ -354,10 +427,43 @@ trait SchedulerTests
      */
     private function runSchedule(): void
     {
+        if (! $this->usesFakeCollector) {
+            $this->collector()->skip(true);
+        }
+
         $this->app->forgetInstance(ScheduleRunCommand::class);
         $this->app->make(Kernel::class)->setArtisan(null);
 
         $this->artisan('schedule:run')->assertSuccessful()->run();
+    }
+
+    private function collector(): ScheduledEvent
+    {
+        $events = array_filter(
+            $this->schedule()->events(),
+            fn (ScheduledEvent $event) => $event->description === 'monitoring:collect',
+        );
+        $this->assertCount(1, $events);
+
+        return array_values($events)[0];
+    }
+
+    /**
+     * Another process takes the place of the collector, which would need the
+     * targets. The callback runs before it.
+     */
+    private function useFakeCollector(?callable $callback = null, string $code = ''): void
+    {
+        $this->usesFakeCollector = true;
+        $event = $this->collector();
+        $event->command = ProcessUtils::escapeArgument(PHP_BINARY).' -r '.ProcessUtils::escapeArgument($code);
+        $event->before(function () use ($callback) {
+            $this->ran[] = 'collector';
+
+            if ($callback !== null) {
+                $callback();
+            }
+        });
     }
 
     private function addTask(string $name, ?callable $callback = null): CallbackEvent

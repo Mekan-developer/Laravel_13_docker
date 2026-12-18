@@ -2,7 +2,17 @@
 
 use App\Monitoring\Checks\HttpCheck;
 use App\Monitoring\Checks\PostgresCheck;
+use App\Monitoring\Checks\QueueWorkerCheck;
 use App\Monitoring\Checks\RedisCheck;
+use App\Monitoring\Checks\SchedulerCheck;
+
+/*
+ | Whether a target is required. Without a setting it is in production only. An
+ | empty value counts as not set, so it cannot hide that something is missing.
+ */
+$required = fn (mixed $setting): bool => in_array($setting, [null, ''], true)
+    ? env('APP_ENV', 'production') === 'production'
+    : (bool) $setting;
 
 return [
 
@@ -188,7 +198,13 @@ return [
             'type' => 'monitoring.types.queue',
             'icon' => 'list-todo',
             'group' => 'services',
-            'check' => null,
+            // A required worker that never reported becomes critical, an
+            // optional one stays unknown.
+            'required' => $required(env('MONITORING_QUEUE_REQUIRED')),
+            'check' => QueueWorkerCheck::class,
+            'required_conditions' => ['heartbeat_stale'],
+            // Seconds since the last sign of any worker.
+            'thresholds' => ['heartbeat_age' => ['critical' => 180]],
             'primary_metric' => 'pending_jobs',
             'metrics' => [
                 'pending_jobs' => ['label' => 'monitoring.metrics.pending_jobs', 'type' => 'number'],
@@ -202,7 +218,8 @@ return [
             'type' => 'monitoring.types.scheduler',
             'icon' => 'calendar-clock',
             'group' => 'services',
-            'check' => null,
+            'check' => SchedulerCheck::class,
+            'required_conditions' => ['heartbeat_stale', 'paused'],
             'primary_metric' => 'last_heartbeat',
             'metrics' => [
                 'last_heartbeat' => ['label' => 'monitoring.metrics.last_heartbeat', 'type' => 'timestamp'],
@@ -214,10 +231,7 @@ return [
             'type' => 'monitoring.types.backup',
             'icon' => 'archive',
             'group' => 'resources',
-            // An empty value counts as not set, so it cannot hide a missing backup.
-            'required' => in_array(env('MONITORING_BACKUP_REQUIRED'), [null, ''], true)
-                ? env('APP_ENV', 'production') === 'production'
-                : (bool) env('MONITORING_BACKUP_REQUIRED'),
+            'required' => $required(env('MONITORING_BACKUP_REQUIRED')),
             'check' => null,
             'interval' => 300,
             'thresholds' => [

@@ -4,7 +4,9 @@ namespace Tests\Feature\Monitoring;
 
 use App\Monitoring\Checks\HttpCheck;
 use App\Monitoring\Checks\PostgresCheck;
+use App\Monitoring\Checks\QueueWorkerCheck;
 use App\Monitoring\Checks\RedisCheck;
+use App\Monitoring\Checks\SchedulerCheck;
 use App\Monitoring\Domain\CheckExecution;
 use App\Monitoring\Domain\CollectorHealth;
 use App\Monitoring\Domain\CollectorState;
@@ -69,8 +71,8 @@ class MonitoringConfigTest extends TestCase
             'redis' => RedisCheck::class,
             'app' => HttpCheck::class,
             'nginx' => HttpCheck::class,
-            'queue' => null,
-            'scheduler' => null,
+            'queue' => QueueWorkerCheck::class,
+            'scheduler' => SchedulerCheck::class,
             'backup' => null,
         ], array_map(fn (Target $target) => $target->check, (new TargetRegistry(config('monitoring')))->targets));
     }
@@ -129,16 +131,22 @@ class MonitoringConfigTest extends TestCase
         }
     }
 
-    #[DataProvider('backupRequirements')]
-    public function test_whether_a_backup_is_required(string $environment, ?string $value, bool $required)
+    public function test_a_worker_counts_as_stopped_after_three_minutes()
     {
-        $this->assertSame($required, $this->backupIsRequired($environment, $value));
+        $this->assertSame(['heartbeat_age' => ['critical' => 180]], config('monitoring.targets.queue.thresholds'));
+    }
+
+    #[DataProvider('requirements')]
+    public function test_whether_a_backup_and_a_queue_worker_are_required(string $environment, ?string $value, bool $required)
+    {
+        $this->assertSame($required, $this->isRequired('backup', 'MONITORING_BACKUP_REQUIRED', $environment, $value));
+        $this->assertSame($required, $this->isRequired('queue', 'MONITORING_QUEUE_REQUIRED', $environment, $value));
     }
 
     /**
      * @return array<string, array{string, string|null, bool}>
      */
-    public static function backupRequirements(): array
+    public static function requirements(): array
     {
         return [
             'production, missing' => ['production', null, true],
@@ -159,9 +167,8 @@ class MonitoringConfigTest extends TestCase
     /**
      * Loads the configuration file again, with the given environment.
      */
-    private function backupIsRequired(string $environment, ?string $value): bool
+    private function isRequired(string $target, string $name, string $environment, ?string $value): bool
     {
-        $name = 'MONITORING_BACKUP_REQUIRED';
         [$server, $env, $process] = [$_SERVER, $_ENV, getenv($name)];
 
         unset($_SERVER[$name], $_ENV[$name]);
@@ -183,6 +190,6 @@ class MonitoringConfigTest extends TestCase
             }
         }
 
-        return $registry->find('backup')->required;
+        return $registry->find($target)->required;
     }
 }
