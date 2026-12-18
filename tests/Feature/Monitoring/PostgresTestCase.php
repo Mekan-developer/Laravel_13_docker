@@ -42,6 +42,8 @@ abstract class PostgresTestCase extends TestCase
         if (! self::$migrated) {
             Schema::dropIfExists('monitoring_target_states');
             Schema::dropIfExists('monitoring_heartbeats');
+            Schema::dropIfExists('cache');
+            Schema::dropIfExists('cache_locks');
             Schema::dropIfExists('migrations');
             $this->migrate('migrate');
 
@@ -50,6 +52,8 @@ abstract class PostgresTestCase extends TestCase
 
         DB::table('monitoring_target_states')->delete();
         DB::table('monitoring_heartbeats')->delete();
+        DB::table('cache')->delete();
+        DB::table('cache_locks')->delete();
     }
 
     /**
@@ -78,7 +82,10 @@ abstract class PostgresTestCase extends TestCase
     {
         $this->assertSame(0, Artisan::call($command, [
             '--database' => 'pgsql',
-            '--path' => app_path('Monitoring/migrations'),
+            '--path' => [
+                app_path('Monitoring/migrations'),
+                database_path('migrations/0001_01_01_000001_create_cache_table.php'),
+            ],
             '--realpath' => true,
             '--force' => true,
         ]), Artisan::output());

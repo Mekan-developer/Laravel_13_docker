@@ -19,6 +19,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Scheduler Cache Store
+    |--------------------------------------------------------------------------
+    |
+    | This store holds the locks of scheduled tasks and the signals sent by the
+    | schedule:pause, schedule:continue and schedule:interrupt commands. It is
+    | separate from the default store, so tasks still run without Redis.
+    |
+    */
+
+    'schedule_store' => env('SCHEDULE_CACHE_STORE', 'database'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
     |

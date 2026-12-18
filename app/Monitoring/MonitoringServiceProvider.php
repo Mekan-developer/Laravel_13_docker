@@ -6,9 +6,17 @@ namespace App\Monitoring;
 
 use App\Monitoring\Domain\HeartbeatStore;
 use App\Monitoring\Domain\TargetStateStore;
+use App\Monitoring\Scheduling\RecordSchedulerHeartbeat;
+use App\Monitoring\Scheduling\RunScheduleCommand;
 use App\Monitoring\Services\ResultSerializer;
 use App\Monitoring\Storage\DatabaseHeartbeatStore;
 use App\Monitoring\Storage\DatabaseTargetStateStore;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Console\Scheduling\ScheduleInterruptCommand;
+use Illuminate\Console\Scheduling\SchedulePauseCommand;
+use Illuminate\Console\Scheduling\ScheduleResumeCommand;
+use Illuminate\Console\Scheduling\ScheduleRunCommand;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use PDO;
@@ -33,11 +41,41 @@ class MonitoringServiceProvider extends ServiceProvider
 
         $this->app->alias(DatabaseHeartbeatStore::class, HeartbeatStore::class);
         $this->app->alias(DatabaseTargetStateStore::class, TargetStateStore::class);
+
+        $this->registerSchedulerSignals();
     }
 
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/migrations');
+
+        // Added before the tasks of the application, so that none of them can delay or prevent it.
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $schedule->call(RecordSchedulerHeartbeat::class)
+                ->name('monitoring:scheduler-heartbeat')
+                ->everyMinute()
+                ->evenWhenPaused()
+                ->evenInMaintenanceMode();
+        });
+    }
+
+    /**
+     * The pause and the interrupt signal of the scheduler are kept in the store
+     * of its task locks instead of the default cache. The commands stay the
+     * ones of Laravel.
+     */
+    private function registerSchedulerSignals(): void
+    {
+        $signals = fn (Application $app): Cache => $app->make('cache')->store($app->make('config')->get('cache.schedule_store'));
+
+        $this->app->when([SchedulePauseCommand::class, ScheduleResumeCommand::class, ScheduleInterruptCommand::class])
+            ->needs(Cache::class)
+            ->give($signals);
+
+        $this->app->extend(
+            ScheduleRunCommand::class,
+            fn (ScheduleRunCommand $command, Application $app) => new RunScheduleCommand($signals($app)),
+        );
     }
 
     /**
