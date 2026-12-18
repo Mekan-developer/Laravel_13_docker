@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Monitoring;
 
+use App\Monitoring\Console\RunCheckCommand;
 use App\Monitoring\Domain\HeartbeatStore;
 use App\Monitoring\Domain\TargetStateStore;
 use App\Monitoring\Scheduling\RecordSchedulerHeartbeat;
 use App\Monitoring\Scheduling\RunScheduleCommand;
+use App\Monitoring\Services\CheckRunner;
 use App\Monitoring\Services\ResultSerializer;
 use App\Monitoring\Storage\DatabaseHeartbeatStore;
 use App\Monitoring\Storage\DatabaseTargetStateStore;
@@ -21,12 +23,18 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use PDO;
 
+use function Illuminate\Support\php_binary;
+
 class MonitoringServiceProvider extends ServiceProvider
 {
     private const CONNECTION = 'monitoring';
 
     public function register(): void
     {
+        if ($this->app->runningConsoleCommand(RunCheckCommand::NAME)) {
+            RunCheckCommand::limitBoot();
+        }
+
         $this->app->singleton(DatabaseHeartbeatStore::class, fn (Application $app) => new DatabaseHeartbeatStore(
             $app->make('db'),
             $this->storageConnection(),
@@ -42,12 +50,18 @@ class MonitoringServiceProvider extends ServiceProvider
         $this->app->alias(DatabaseHeartbeatStore::class, HeartbeatStore::class);
         $this->app->alias(DatabaseTargetStateStore::class, TargetStateStore::class);
 
+        $this->app->singleton(CheckRunner::class, fn (Application $app) => new CheckRunner(
+            [php_binary(), $app->basePath('artisan')],
+            $app->make(ResultSerializer::class),
+        ));
+
         $this->registerSchedulerSignals();
     }
 
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/migrations');
+        $this->commands([RunCheckCommand::class]);
 
         // Added before the tasks of the application, so that none of them can delay or prevent it.
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
